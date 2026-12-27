@@ -1,0 +1,41 @@
+; XBOX-WAKE-TOGGLE-WINUSB  (marker used by the scripts to find this package; do not remove)
+; Binds the slim Xbox Wireless Adapter (045E:02FE) to WinUSB, the driver built into
+; Windows. This package contains no driver binary of its own.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = USBDevice
+ClassGuid   = {88BAE032-5A81-49F0-BC3D-A4FF138216D6}
+Provider    = %Provider%
+CatalogFile = xbox-wake-winusb.cat
+DriverVer   = 12/26/2026,0.9.0.0
+PnpLockdown = 1
+
+[Manufacturer]
+%Provider% = Devices,NTamd64
+
+[Devices.NTamd64]
+%DeviceName% = WakeInstall, USB\VID_045E&PID_02FE
+
+[WakeInstall.NT]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[WakeInstall.NT.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[WakeInstall.NT.HW]
+AddReg = WakeInstall.AddReg
+
+[WakeInstall.AddReg]
+HKR,,DeviceInterfaceGUIDs,0x00010000,"{7B0C7C52-6F5E-4D0C-9D3B-2F0A51C6E8A4}"
+; Let the adapter suspend while Windows is running. Off until the program asks for it.
+HKR,,DeviceIdleEnabled,0x00010001,1
+HKR,,DefaultIdleState,0x00010001,0
+; Allow it to wake the PC from S3 sleep.
+HKR,,SystemWakeEnabled,0x00010001,1
+
+[Strings]
+Provider   = "XBwake"
+DeviceName = "Xbox Wireless Adapter (listening for XBwake)"
