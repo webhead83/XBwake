@@ -1,0 +1,13 @@
+bin/
+logs/
+*.log
+*.cer
+*.cat
+*.pfx
+*.sys
+FW_*.bin
+dist/
+*.exe
+*.etl
+adapter-address.txt
+nano-controllers.txt
