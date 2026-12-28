@@ -7,6 +7,6 @@ $repo = Split-Path $PSScriptRoot
 $out = Join-Path $PSScriptRoot 'bin'
 New-Item -ItemType Directory -Force $out | Out-Null
 $version = New-VersionFile $out
-& $csc /nologo /optimize+ /warn:4 /platform:x64 /target:exe /main:NanoTestProgram /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll /r:System.Core.dll /r:System.Xml.dll "/out:$out\NanoTest.exe" "$repo\src\XBwake.cs" "$repo\src\Radio.cs" "$repo\src\Nano.cs" "$repo\src\VirtualPad.cs" "$repo\src\Watch.cs" "$PSScriptRoot\NanoTest.cs" $version
+& $csc /nologo /optimize+ /warn:4 /platform:x64 /target:exe /main:NanoTestProgram /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll /r:System.Core.dll /r:System.Xml.dll "/out:$out\NanoTest.exe" "$repo\src\XBwake.cs" "$repo\src\Radio.cs" "$repo\src\Nano.cs" "$repo\src\VirtualPad.cs" "$repo\src\Watch.cs" "$repo\src\ConsoleMode.cs" "$repo\src\LockPicture.cs" "$repo\src\SteamHome.cs" "$repo\src\SteamGuide.cs" "$PSScriptRoot\NanoTest.cs" $version
 if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
 Write-Host "Built $out\NanoTest.exe"

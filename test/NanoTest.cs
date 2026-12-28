@@ -387,10 +387,10 @@ static class NanoTestProgram
         }
         catch (Exception ex) { fault = ex; }
         Ok("300,000 random messages" + (fault == null ? "" : ": " + fault), fault == null);
-        // About this PC, not about the program: only when XBwake is installed on it
-        if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"XBwake\XBwake.exe")))
+        // About this PC, not about the program: only when XBwake has saved an address on it
+        if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"XBwake\adapter-address.txt")))
             Ok("the remembered adapter address can be read", Known() != null && Known().Length == 6);
-        else Console.WriteLine("SKIPPED  XBwake is not installed here, so the remembered adapter address was not checked");
+        else Console.WriteLine("SKIPPED  XBwake is not installed here or has not prepared the adapter yet, so the remembered adapter address was not checked");
         Console.WriteLine(bad == 0 ? "ALL CHECKS PASSED" : bad + " CHECKS FAILED");
         return bad;
     }
