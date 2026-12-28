@@ -7,6 +7,7 @@ $InstallDir = Join-Path $env:ProgramFiles 'XBwake'
 $BackupDir = Join-Path $InstallDir 'backup\official-driver'
 $MenuDir = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
 
+$HomePackage = 'XBwake.SteamHome'      # the Steam home app, added to Windows from the settings window
 $UninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\XBwake'      # Settings > Apps > Installed apps
 
 # The VERSION file holds version and build number as one line, such as 0.9.0.100. The build number
@@ -73,7 +74,50 @@ function Show-VirtualPadOffer {
     Write-Host "Its page is $VirtualPadPage"
     if ((Read-Host 'Open that page now? Type y or n').Trim() -notin 'y', 'yes') { Write-Host 'Skipped. You can do this later from the XBwake icon: Nano mode > Automatic.'; return }
     Start-Process $VirtualPadPage
-    Write-Host 'Download ViGEmBus_1.22.0_x64_x86_arm64.exe there and run it. Then choose Nano mode > Automatic from the XBwake icon.'
+    Write-Host 'Download ViGEmBus_1.22.0_x64_x86_arm64.exe there and run it, then switch the Nano on. If games don''t see it, choose Nano mode > Automatic from the XBwake icon.'
+}
+
+# Puts back what the settings window changed for the signed-in user, unless it was changed again since.
+# The part for the whole PC (signing in, lock screen, handheld) is done by "XBwake.exe signin restore".
+function Restore-UserSettings {
+    Restore-SteamSetting
+    $notes = 'HKCU:\Software\XBwake\Before'
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GamingConfiguration'
+    if (Test-Path $notes) { Restore-Notes $notes $key }
+    # Never leave Windows with a home app that is about to be removed
+    if ((Test-Path $key) -and "$((Get-Item $key).GetValue('GamingHomeApp'))" -like "${HomePackage}_*") {
+        Set-ItemProperty -Path $key -Name GamingHomeApp -Value 'Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
+    }
+    # Added for this user only, so it is also removed as this user
+    Get-Process XBwakeHome -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-AppxPackage -Name $HomePackage | Remove-AppxPackage
+    $mine = Join-Path $env:LOCALAPPDATA 'XBwake'
+    foreach ($f in 'home', 'steam-home.log', 'steam-backup') { if (Test-Path "$mine\$f") { Remove-Item -LiteralPath "$mine\$f" -Recurse -Force } }
+    if ((Test-Path $mine) -and -not (Get-ChildItem $mine -Force)) { Remove-Item -LiteralPath $mine -Force }
+}
+# Steam's guide button setting. XBwake.exe knows the file; Steam must be closed.
+function Restore-SteamSetting([string]$exe = (Join-Path $InstallDir 'XBwake.exe')) {
+    $key = 'HKCU:\Software\XBwake\SteamGuide'
+    if (-not (Test-Path $exe) -or -not (Test-Path $key) -or -not (Get-Item $key).ValueCount) { return }
+    $p = Start-Process $exe 'steam-restore' -Wait -PassThru
+    if ($p.ExitCode -eq 3) {
+        Write-Host 'XBwake switched on a setting in Steam, and Steam must be closed to put it back.' -ForegroundColor Yellow
+        Read-Host 'Close Steam (Steam menu > Exit), then press Enter' | Out-Null
+        $p = Start-Process $exe 'steam-restore' -Wait -PassThru
+    }
+    if ($p.ExitCode) { Write-Host 'Steam''s "Guide button focuses Steam" was left on. You can switch it off in Steam''s controller settings.' -ForegroundColor Yellow }
+}
+function Restore-Notes([string]$notes, [string]$key, [string]$buttonKey = 'HKCU:\Software\Microsoft\GameBar') {
+    $n = Get-Item $notes
+    foreach ($name in 'GamingHomeApp', 'StartupToGamingHome', 'LegacyGamepadXboxGuideButtonEnabled') {
+        if ($name -like 'Legacy*') { $key = $buttonKey }
+        if (-not (Test-Path $key)) { continue }
+        $ours = $n.GetValue("$name.ours"); $before = $n.GetValue("$name.before")
+        if ($null -eq $ours -or "$((Get-Item $key).GetValue($name))" -ne "$ours") { continue }
+        if ($null -eq $before) { Remove-ItemProperty -Path $key -Name $name }
+        else { Set-ItemProperty -Path $key -Name $name -Value $before -Type $n.GetValueKind("$name.before") }
+    }
+    Remove-Item -Path 'HKCU:\Software\XBwake' -Recurse -Force
 }
 
 function Test-Admin {
