@@ -64,9 +64,10 @@ The tray icon is green when XBwake is ready, orange while it is working and grey
 Microsoft's driver turns some controllers away on this adapter, such as the small **Xbox Nano**: its light goes solid, but games never see it. In Nano mode XBwake runs the controller itself.
 
 1. If the installer or the tray icon says it is missing, install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) driver by Nefarius Software Solutions. It creates the virtual controller that games see. The project ended in 2023, and XBwake doesn't install or remove it. Without a Nano you don't need it.
-2. Choose **Nano mode** in the tray icon's menu and then one of these:
-   - **Automatic**: Microsoft's driver is used until a Nano is switched on. When all controllers have been off for about 20 seconds, it goes back. After a wake-up, the controller you pressed decides.
+2. Nano mode is set to **Automatic** when you install XBwake for the first time; an update keeps your choice. You can change it under **Nano mode** in the tray icon's menu:
+   - **Automatic**: Microsoft's driver is used until a Nano is switched on. When all controllers have been off for about 20 seconds, it goes back. After a wake-up, the controller you pressed decides. Without ViGEmBus, Automatic does nothing.
    - **Always on**: XBwake runs every controller.
+   - **Off**: Microsoft's driver runs every controller.
 3. Turn the controller on. To pair it, press the small button on the adapter, then hold the controller's pair button.
 
 Good to know:
@@ -77,15 +78,33 @@ Good to know:
 - The controller switches off after 15 minutes without use.
 - Switching a Nano on while another controller is in use interrupts that controller for some seconds, and games then see it as a different one. Switch the Nano on before you start the game.
 - Automatic only recognises the Xbox Nano. For other controllers that need this mode, use **Always on**.
-- Choose **Off** to go back to Microsoft's driver.
+
+## Settings: full screen mode and signing in
+
+Choose **Settings...** in the tray icon's menu.
+
+- **Home app** and **Start in full screen mode** control Windows' own full screen mode (Xbox mode). XBwake lists the installed apps that Windows accepts as a home app. If Steam is installed, XBwake also offers **Steam Big Picture (by XBwake)**, see below. If Windows doesn't offer the mode on your PC, these are greyed out and XBwake says what to do, see below. XBwake tells you if Windows refuses the home app.
+- **Allow other home apps than XBOX** is needed on ordinary PCs, where Windows' full screen mode only takes the XBOX app. It makes Windows treat the PC as a gaming handheld (the registry value `DeviceForm` = 46). Restart the PC after saving it, then choose the home app. Microsoft doesn't document this, so a Windows update may undo it, and games or apps that check the value may behave as on a handheld. Untick it to go back to XBOX.
+- **Ask for my PIN or password after the PC wakes** can be switched off, so that the controller is enough to get back to your game. Anyone who can reach the PC or its controller can then use it and your accounts. It applies to the power plan you are using.
+- **Show the lock screen picture** can be switched off. Microsoft only documents this for Pro, Enterprise and Education, but it also worked on the one Windows Home PC it was tried on. A hidden picture still shows for a moment while the PC starts: without it, Windows opens the PIN screen before the controller has connected and then doesn't let you type the PIN with it. XBwake puts the picture away when your controller connects. If that doesn't work, press **A**.
+
+**No full screen mode on your PC?** On Windows 11 24H2 and 25H2 it needs build 26100.8328 or 26200.8328, or later. Microsoft switches it on bit by bit, and later in some regions. Install all updates, turn on *Get the latest updates as soon as they're available* in Windows Update, and restart. If it still doesn't appear, there is the unofficial [Xbox FullScreen Experience Tool](https://github.com/8bit2qubit/XboxFullScreenExperienceTool). It is a separate project that XBwake hasn't reviewed. It changes hidden parts of Windows, and its author warns of crashes, data loss and having to reinstall Windows. XBwake doesn't install it or undo what it does.
+
+**Steam as the home app:** Steam isn't a home app by itself, so XBwake adds a small one that opens Big Picture. It needs **Allow other home apps than XBOX**, and Windows only accepts it while **Developer Mode** is on. That mode lets unsigned apps be installed, which makes the PC a little less protected; XBwake doesn't switch it on for you. The small app is added for your account only when you choose it, and is removed when you uninstall XBwake. While it is the home app, the Xbox button belongs to Steam in full screen mode and doesn't open Game Bar there. Steam's own setting *Guide button focuses Steam* has to be on for that, and XBwake offers to switch it on when you save. Steam has no official way to do this, so XBwake closes Steam, changes that one line in Steam's settings file (`localconfig.vdf`) for the accounts used on this PC, and opens Steam again. It keeps a copy of the file in `%LOCALAPPDATA%\XBwake\steam-backup`, and leaves a file alone that it doesn't recognise. Choosing another home app or uninstalling puts the setting back. You can also say no and change it in Steam yourself. With any other home app the button works as usual. XBwake uses a registry value that Microsoft doesn't document (`LegacyGamepadXboxGuideButtonEnabled`), so a Windows update may change this.
+
+**Automatic sign-in at startup** is set up with [Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon), a free tool by Microsoft. The link in the settings window explains the risk and opens the tool's page. If the tool is already in your Downloads folder and signed by Microsoft, it opens the tool instead. Anyone who switches the PC on then gets into your account, and an administrator can read the stored password. To switch it off, choose **Disable** in Autologon; uninstalling XBwake doesn't change it. If your account has no password, Windows may already sign in by itself.
+
+XBwake never sees your PIN or password, and Windows asks for an administrator before it changes the last three.
 
 ## Known problems
 
-- The button can't wake the PC during the first 90 seconds or so after a normal sleep. While Nano mode is in use, XBwake listens from the start and usually skips the short wake-up; this is new and has only been tried a few times. XBwake asks Windows to wake after 20 seconds, but on the test PC it took about a minute. The cause is unknown.
+- The button can't wake the PC during the first 90 seconds or so after a normal sleep. While Nano mode is in use, XBwake listens from the start and usually skips the short wake-up; this is new and has only been tried a few times. XBwake asks Windows to wake the PC after 20 seconds, but the test PC never wakes for a timer sooner than about a minute after going to sleep. *Sleep now* avoids this wait.
 - If you start using the PC during the short preparation, it may go back to sleep once.
 - If another device wakes the PC early, XBwake leaves it on.
 - Nano mode is new. It has been tried with one Xbox Nano and one Elite Series 2, also together. Long sessions haven't been tested.
 - A Nano sometimes needs about 5 seconds more to connect. Once, after a wake-up, it took over 2 minutes. XBwake now restarts the adapter's USB port when it notices this; whether that helps is not known yet.
+- After a power cut or a crash, the hidden lock screen picture may stay hidden at the next start, and the controller can't type the PIN that one time.
+- The settings window is new. Saving in it has not been tried on many PCs.
 - Not tested: other people's Xbox controllers nearby.
 - Not tested: a power cut or unplugging the adapter during sleep. XBwake is meant to repair the adapter's driver at the next start.
 - A TV may not switch on by itself although the PC is awake.
@@ -103,11 +122,11 @@ Installing XBwake needs an administrator and adds:
 
 **XBwake only goes online when you choose *Check for updates...*.** It then reads the public list of releases from GitHub, which sees your internet address as with any website. It sends nothing about your PC, and it never downloads or installs anything by itself.
 
-It doesn't change power settings, the BIOS, Secure Boot, Memory Integrity or test signing. If Smart App Control is on, the installer stops, because Windows would probably block XBwake. Please don't turn that protection off just for this.
+Nothing in the settings window is changed until you save it. "Ask for my PIN or password" is a setting of your power plan. Apart from that, XBwake doesn't change power settings, the BIOS, Secure Boot, Memory Integrity or test signing. If Smart App Control is on, the installer stops, because Windows would probably block XBwake. Please don't turn that protection off just for this.
 
 ## Uninstall
 
-Open **Settings > Apps > Installed apps**, find XBwake and choose **Uninstall**. **XBwake - Uninstall** in the Start menu and `Uninstall.cmd` in the downloaded folder do the same. It removes the service, driver entry, certificate, shortcuts and files. Then unplug the adapter, wait 5 seconds and plug it back in.
+Open **Settings > Apps > Installed apps**, find XBwake and choose **Uninstall**. **XBwake - Uninstall** in the Start menu and `Uninstall.cmd` in the downloaded folder do the same. It removes the service, driver entry, certificate, shortcuts and files, and puts back what you changed in the settings window. Then unplug the adapter, wait 5 seconds and plug it back in.
 
 If it stops halfway, run it again. As a last resort:
 
@@ -133,9 +152,10 @@ The code is in [`src`](src). `scripts\build.ps1` builds it without installing an
 
 ## Licence and credits
 
-GPL-2.0-or-later, see [LICENSE](LICENSE). The radio code is ported from other people's work:
+GPL-2.0-or-later, see [LICENSE](LICENSE). XBwake builds on other people's work. The radio code is ported from the first two:
 
 - [xone](https://github.com/dlundqvist/xone), the Linux driver for Xbox controllers and adapters, by Severin von Wnuck-Lipinski and contributors.
 - [xbox-nano-wireless-adapter-fix](https://github.com/zfleeman/xbox-nano-wireless-adapter-fix), which brought that code to Windows in Python.
+- [Mujina](https://github.com/Tokahiro/mujina), for how a home app has to behave in full screen mode. No code was copied.
 
 This project contains no Microsoft files. If you contribute or share a copy, please don't add Microsoft's driver or firmware.
