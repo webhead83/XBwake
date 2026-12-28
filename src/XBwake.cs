@@ -11,6 +11,7 @@
 //   XBwake.exe service  started by Windows, runs as SYSTEM
 //   XBwake.exe cycle [dry]  started by the service: listen, sleep, let go
 //   XBwake.exe play     started by the service in Nano mode: runs the controller
+//   XBwake.exe curtain  started by the service while the PC starts: puts the lock screen picture away
 //   XBwake.exe check    self-test, changes nothing
 //   XBwake.exe version  print version and build number
 //
@@ -60,6 +61,7 @@ interface ISystem
     void ScreenOn();                  // returns at once
     bool TimerWoke(DateTime since);   // did our own timer end the sleep, and not a person?
     string CanPlay();                 // Nano mode: null, or what is missing
+    bool KnowsNano();                 // has a Nano ever been used here?
     // Returns null once the adapter is ready for the controller, otherwise what went wrong
     // With "ask" only a Nano gets an answer, and a line says who is calling
     string Play(bool ask, Action<string> line, Action<string> ended);
@@ -87,6 +89,7 @@ class Engine
     // Nano mode: XBwake runs the controller itself instead of Microsoft's driver, so the adapter stays on WinUSB
     volatile bool nano, playing, gaveUp, stopping, suspending, deciding;
     volatile int pads;
+    public int Pads { get { return pads; } }
     int failures;
     // Our messages don't reach the controller. Seen after a wake-up; it worked again on the fifth try.
     int unreached;
@@ -172,6 +175,9 @@ class Engine
     public void NanoSeen()
     {
         if (!auto || nano || gaveUp || stopping || suspending) return;
+        // Automatic is the default, also on PCs without the virtual controller driver
+        string why = pc.CanPlay();
+        if (why != null) { Log.Write("a Nano wants to connect, but " + why); return; }
         Log.Write("a Nano wants to connect, so Nano mode starts");
         nano = true;
         Later();
@@ -435,6 +441,9 @@ class Engine
     {
         string error = null;
         bool touched = false;
+        // Who wakes the PC only matters where Nano mode can run. Asking takes about 5 s, and without
+        // a remembered Nano the answer is always "other": Microsoft's driver then meets a new one.
+        bool ask = pc.CanPlay() == null && (nano || pc.KnowsNano());
         try
         {
             if (playing) { Set(Busy, "Turning the controllers off"); StopPlaying(); }
@@ -448,13 +457,13 @@ class Engine
                 Set(Busy, "Getting the adapter ready");
                 touched = true;
                 if (!ours) pc.SwitchToWake();
-                error = pc.Listen(auto ? (mode + " who").Trim() : mode, cancel, delegate(string line)
+                error = pc.Listen(auto && ask ? (mode + " who").Trim() : mode, cancel, delegate(string line)
                 {
                     // Pressed before the PC slept: who it was decides which driver the PC gets
-                    if (auto && line.Contains("CALLER: ")) nano = line.Contains("CALLER: nano");
+                    if (auto && ask && line.Contains("CALLER: ")) nano = line.Contains("CALLER: nano");
                     if (line.Contains("GOING TO SLEEP")) preparing = false;
                     if (line.Contains("GOING TO SLEEP")) Set(Busy, "Going to sleep. Press the Xbox button to wake the PC");
-                    if (line.Contains("AWAKE") && auto && !gaveUp) nano = asking = true;
+                    if (line.Contains("AWAKE") && auto && ask && !gaveUp) nano = asking = true;
                     if (line.Contains("AWAKE")) { Set(Busy, "Awake. Getting the controller ready"); pc.ScreenOn(); }
                 });
                 if (error == Listener.ButtonPressed) { Pressed(); error = null; }
@@ -897,6 +906,7 @@ class RealSystem : ISystem
     }
 
     public string CanPlay() { return VirtualPad.Available ? null : VirtualPad.Missing; }
+    public bool KnowsNano() { return NanoList.Load().Count > 0; }
 
     Process player;
 
@@ -1035,12 +1045,15 @@ class WakeService : ServiceBase
     Engine engine;
     System.Threading.Timer timer, quick;
 
-    public WakeService() { ServiceName = "XBwake"; CanShutdown = true; }
+    public WakeService() { ServiceName = "XBwake"; CanShutdown = true; CanHandleSessionChangeEvent = true; }
 
     protected override void OnStart(string[] args)
     {
         XBwakeProgram.OpenLog("service");
-        engine = new Engine(new RealSystem());
+        var pc = new RealSystem();
+        engine = new Engine(pc);
+        picture = new LockWatch(delegate { return engine.Pads > 0 || pc.ControllerOn(); });
+        try { picture.Start(); } catch (Exception ex) { Log.Write("lock screen picture: " + ex.Message); }
         engine.AfterNormalSleep = !File.Exists(OffFile);
         engine.NanoMode = File.Exists(AutoFile) ? "auto" : File.Exists(NanoFile) ? "on" : "off";
         watch = new ControllerWatch(delegate(int vendor, int product, bool adapter, byte[] address)
@@ -1071,6 +1084,13 @@ class WakeService : ServiceBase
     static readonly string NanoFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nano-mode-on");
     static readonly string AutoFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nano-mode-auto");
     ControllerWatch watch;
+    LockWatch picture;
+
+    // Before Windows shows the sign-in screen again
+    protected override void OnSessionChange(SessionChangeDescription c)
+    {
+        if (c.Reason == SessionChangeReason.SessionLogoff && c.SessionId == (int)ConsoleUser.WTSGetActiveConsoleSessionId()) picture.SignedOut();
+    }
 
     // Only as long as it is needed
     void Watch()
@@ -1094,13 +1114,14 @@ class WakeService : ServiceBase
     {
         timer.Dispose();
         quick.Dispose();
+        picture.End();
         watch.Stop();
         RequestAdditionalTime(120000);
         engine.Stop(55000, true);
         Log.Write("service stopped");
     }
 
-    protected override void OnShutdown() { watch.Stop(); engine.Stop(10000, false); }
+    protected override void OnShutdown() { picture.ShutDown(); watch.Stop(); engine.Stop(10000, false); }
 }
 
 // ---------------------------------------------------------------------- tray icon
@@ -1142,6 +1163,7 @@ class Tray : ApplicationContext
     readonly HotKey key = new HotKey();
     string last;
     bool asking;
+    SettingsWindow window;
 
     public string Text { get { return icon.Text; } }
 
@@ -1170,6 +1192,17 @@ class Tray : ApplicationContext
             };
             nano.DropDownItems.Add(item);
         }
+        var settings = new ToolStripMenuItem("Settings...");
+        settings.Click += delegate
+        {
+            if (window != null) { window.Activate(); return; }
+            try
+            {
+                using (window = new SettingsWindow()) window.ShowDialog();
+            }
+            catch (Exception ex) { MessageBox.Show("The settings could not be opened: " + ex.Message, "XBwake"); }
+            finally { window = null; }
+        };
         var update = new ToolStripMenuItem("Check for updates...");
         update.Click += delegate
         {
@@ -1183,13 +1216,17 @@ class Tray : ApplicationContext
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += delegate { icon.Visible = false; ExitThread(); };
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange(new ToolStripItem[] { status, new ToolStripSeparator(), sleep, cancel, normal, nano, new ToolStripSeparator(), new ToolStripMenuItem("XBwake " + XBwakeProgram.VersionText) { Enabled = false }, update, exit });
+        menu.Items.AddRange(new ToolStripItem[] { status, new ToolStripSeparator(), sleep, cancel, normal, nano, settings, new ToolStripSeparator(), new ToolStripMenuItem("XBwake " + XBwakeProgram.VersionText) { Enabled = false }, update, exit });
         menu.Opening += delegate { normal.Checked = Pipe.Ask(this.pipe, "normal") == "on"; string mode = Pipe.Ask(this.pipe, "nano"); foreach (ToolStripMenuItem i in nano.DropDownItems) i.Checked = (string)i.Tag == mode; };
         icon.ContextMenuStrip = menu;
         icon.DoubleClick += delegate { Send("sleep"); };
         Show(null);
         icon.Visible = visible;
-        timer.Tick += delegate { Send("status"); };
+        timer.Tick += delegate
+        {
+            Send("status");
+            if (visible) try { XboxButton.Follow(); } catch (Exception) { }      // not in the self-test; tried again soon
+        };
         timer.Interval = 1000;
         timer.Start();
     }
@@ -1383,11 +1420,23 @@ static class XBwakeProgram
                 string b = Pipe.Ask(Pipe.Name, "rehearse");
                 Console.WriteLine(b ?? "not running");
                 return b == "ok" ? 0 : 1;
+            case "curtain": return Curtain.Run();
             case "nudge": uint n = Power.Nudge(); Thread.Sleep(5000); return (int)n;
             case "screen": string sc = Pipe.Ask(Pipe.Name, "screen"); Console.WriteLine(sc ?? "not running"); return sc == "ok" ? 0 : 1;
+            case "signin":
+                var rest = new string[a.Length - 1];
+                Array.Copy(a, 1, rest, 0, rest.Length);
+                return SignIn.Run(rest);
+            case "steam-restore": return SteamGuide.Restore();     // for the uninstaller, as the user
+            case "settings":
+                SetProcessDPIAware();
+                Application.EnableVisualStyles();
+                Application.Run(new SettingsWindow());
+                return 0;
             case "version": Console.WriteLine(VersionText); return 0;
             case "update": string page; Console.WriteLine(Updates.Check(out page) + (page == null ? "" : " " + page)); return 0;
             case "icon": Tray.SaveIcon(a[1]); return 0;
+            case "logo": using (Bitmap l = Tray.Picture(Color.FromArgb(40, 167, 69), int.Parse(a[2]))) l.Save(a[1]); return 0;
             case "check": return Checks.Run(a.Length > 1 ? a[1] : null);
             case "sleep":
                 string r = Pipe.Ask(Pipe.Name, "sleep");
@@ -1400,6 +1449,7 @@ static class XBwakeProgram
                     if (!created) return 3;
                     SetProcessDPIAware();
                     Application.EnableVisualStyles();
+                    SteamHome.Refresh();
                     Application.Run(new Tray(Pipe.Name, true));
                 }
                 return 0;
@@ -1564,6 +1614,8 @@ class FakeSystem : ISystem
     public void ResetAdapter() { Did.Add("reset"); }
     public Action<string> Ended, Line;
     public string CanPlay() { return Missing; }
+    public bool NoNanoYet;
+    public bool KnowsNano() { return !NoNanoYet; }
     public string Play(bool ask, Action<string> line, Action<string> ended)
     {
         Did.Add(ask ? "ask" : "play"); Line = line; Ended = ended;
@@ -1688,6 +1740,12 @@ static class Checks
         Auto("changed to always on while asking", f, delegate(Engine e) { e.Command("sleep"); Wait(e, f, "wake listen screen ask"); e.Command("nano on"); Thread.Sleep(400); e.PlayTick(); Is("always on stays on", f.Wake && e.NanoMode == "on"); e.Command("nano auto"); }, "wake listen screen ask stop official", "idle\tReady", "official");
         f = new FakeSystem { Caller = "other" };
         Auto("Sleep now, the Elite wakes it", f, delegate(Engine e) { e.Command("sleep"); }, "wake listen screen ask stop official", "idle\tReady", "official");
+        f = new FakeSystem { Caller = "other", NoNanoYet = true };
+        Auto("Sleep now, no Nano was ever used", f, delegate(Engine e) { e.Command("sleep"); }, "wake listen screen official", "idle\tReady", "official");
+        f = new FakeSystem { Caller = "other", NoNanoYet = true };
+        Auto("normal sleep, no Nano was ever used", f, delegate(Engine e) { e.PowerEvent(4); e.PowerEvent(18); }, "alarm20 alarm0 wake quiet screen official", "idle\tReady", "official");
+        f = new FakeSystem { NoNanoYet = true };
+        Auto("the first Nano ever wakes it", f, delegate(Engine e) { e.Command("sleep"); Wait(e, f, "wake listen screen official"); e.NanoSeen(); }, "wake listen screen official wake play", ready, "nano");
         f = new FakeSystem { Caller = "other" };
         Auto("Nano in use, then the Elite wakes it", f, delegate(Engine e) { e.NanoSeen(); Wait(e, f, "wake play"); e.Command("sleep"); }, "wake play stop listen screen ask stop official", "idle\tReady", "official");
         f = new FakeSystem { Caller = "none" };
@@ -1794,6 +1852,19 @@ static class Checks
         f = new FakeSystem { Missing = "no ViGEmBus" };
         var x = new Engine(f);
         Is("Nano mode is refused without ViGEmBus", x.Command("nano on") == "no ViGEmBus" && x.Command("nano") == "off" && f.Did.Count == 0);
+        // A new installation starts in Automatic, with or without that driver
+        f = new FakeSystem { Missing = "no ViGEmBus" };
+        x = new Engine(f) { NanoMode = "auto" };
+        x.NanoSeen(); x.PlayTick(); x.Tick();
+        Is("Automatic without ViGEmBus leaves a Nano alone", Settle(x, f, "") && x.Status == "idle\tReady" && x.NanoMode == "auto");
+        x.Command("sleep");
+        Is("Automatic without ViGEmBus, Sleep now", Settle(x, f, "wake listen screen official") && x.Status == "idle\tReady");
+        f.Did.Clear(); x.PowerEvent(4); x.PowerEvent(18);
+        bool asleep = Settle(x, f, "alarm20 alarm0 wake quiet screen official");
+        for (int i = 0; i < 5; i++) { Thread.Sleep(20); x.PlayTick(); x.Tick(); }
+        Is("Automatic without ViGEmBus, normal sleep", asleep && Settle(x, f, "alarm20 alarm0 wake quiet screen official") && x.Status == "idle\tReady" && !f.Wake);
+        f.Missing = null; f.Did.Clear(); x.NanoSeen();
+        Is("Automatic starts to work once ViGEmBus is there", Settle(x, f, "wake play") && x.NanoMode == "auto");
         f = new FakeSystem { Wake = true };
         x = new Engine(f) { NanoMode = "on" };
         x.Tick();
@@ -1847,6 +1918,7 @@ static class Checks
 
         NanoChecks();
         AutoChecks();
+        ConsoleChecks.Run(Is);
 
         // Normal sleep. 4 going to sleep, 18 awake, 7 someone is there
         Normal("normal sleep, then the timer", new FakeSystem(), new uint[] { 4, 18, 7 }, "alarm20 alarm0 wake quiet screen official");
