@@ -1,0 +1,1 @@
+Windows expects this folder of a home app. XBwake keeps nothing in it.
