@@ -139,5 +139,3 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). The radio code is ported from other pe
 - [xbox-nano-wireless-adapter-fix](https://github.com/zfleeman/xbox-nano-wireless-adapter-fix), which brought that code to Windows in Python.
 
 This project contains no Microsoft files. If you contribute or share a copy, please don't add Microsoft's driver or firmware.
-
-XBwake was written with the help of Claude, an AI model by Anthropic.
